@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Shelter Home Expansion Planning & Location Recommendation Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+/* ─── DESIGN TOKENS ─────────────────────────────── */
+:root {
+  --bg:       #050e1a;
+  --panel:    rgba(6,11,20,0.88);
+  --panel2:   #0c1420;
+  --card:     #0e1927;
+  --card2:    #121f30;
+  --border:   rgba(255,255,255,0.07);
+  --border2:  rgba(255,255,255,0.13);
+  --cyan:     #00c8f0;
+  --cyan2:    #0090b8;
+  --green:    #00d898;
+  --red:      #ff3d5a;
+  --gold:     #f0c040;
+  --purple:   #9b79f5;
+  --orange:   #f87c28;
+  --text:     #dde6f5;
+  --muted:    #546070;
+  --muted2:   #8899b0;
+  --font:     'DM Sans', sans-serif;
+  --mono:     'DM Mono', monospace;
+}
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+html, body { height:100%; overflow:hidden; background:var(--bg); }
+body { font-family:var(--font); color:var(--text); display:flex; flex-direction:column; cursor:none; }
+
+/* ─── CURSOR ────────────────────────────────────── */
+#cur { position:fixed; width:10px; height:10px; background:var(--bg); border:2px solid var(--cyan); border-radius:50%; pointer-events:none; z-index:9999; transform:translate(-50%,-50%); box-shadow:0 0 8px rgba(0,200,240,0.45); }
+
+/* ─── TICKER ────────────────────────────────────── */
+#ticker { height:30px; background:#040912; border-bottom:1px solid var(--border); display:flex; align-items:center; overflow:hidden; flex-shrink:0; z-index:60; }
+.tk-live { display:flex; align-items:center; gap:7px; padding:0 16px; font-family:var(--mono); font-size:9px; font-weight:500; letter-spacing:.18em; color:var(--green); border-right:1px solid var(--border); white-space:nowrap; flex-shrink:0; }
+.tk-dot { width:6px; height:6px; border-radius:50%; background:var(--green); box-shadow:0 0 7px var(--green); animation:lpulse 2s ease-in-out infinite; }
+@keyframes lpulse { 0%,100%{opacity:1;} 50%{opacity:.4;} }
+.tk-scroll { flex:1; overflow:hidden; mask-image:linear-gradient(to right,transparent 0%,black 3%,black 97%,transparent 100%); }
+.tk-inner { display:flex; white-space:nowrap; animation:tkscroll 44s linear infinite; font-family:var(--mono); font-size:10px; align-items:center; }
+@keyframes tkscroll { 0%{transform:translateX(0);} 100%{transform:translateX(-50%);} }
+.tk-item { display:flex; align-items:center; gap:6px; padding:0 22px; }
+.tk-sep { width:3px; height:3px; border-radius:50%; background:var(--muted); flex-shrink:0; }
+.tk-lbl { color:var(--muted); }
+.tk-v { font-weight:500; }
+.tk-v.c { color:var(--cyan); }
+.tk-v.r { color:var(--red); }
+.tk-v.g { color:var(--gold); }
+.tk-v.n { color:var(--green); }
+
+/* ─── HEADER ────────────────────────────────────── */
+#hdr { height:58px; background:rgba(5,14,26,0.98); border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 20px 0 16px; flex-shrink:0; z-index:50; position:relative; }
+#hdr::after { content:''; position:absolute; bottom:0; left:0; right:0; height:1px; background:linear-gradient(to right,transparent,rgba(0,200,240,0.28) 50%,transparent); }
+.hdr-logo { width:44px; height:44px; border:1.5px solid rgba(0,200,240,0.38); border-radius:8px; display:flex; align-items:center; justify-content:center; margin-right:14px; flex-shrink:0; background:rgba(0,200,240,0.055); }
+.hdr-main { font-size:15px; font-weight:700; color:var(--text); }
+.hdr-sub { font-size:10px; color:var(--muted); letter-spacing:.12em; text-transform:uppercase; margin-top:2px; font-family:var(--mono); }
+.hdr-years { display:flex; align-items:center; gap:8px; margin-left:auto; margin-right:24px; }
+.yr-btn { padding:7px 18px; border-radius:20px; border:1.5px solid var(--border2); background:transparent; color:var(--muted2); font-family:var(--font); font-size:12px; font-weight:600; cursor:none; transition:all .25s; white-space:nowrap; }
+.yr-btn:hover { border-color:rgba(0,200,240,.42); color:var(--text); }
+.yr-btn.active { border-color:var(--cyan); background:rgba(0,200,240,.10); color:var(--cyan); box-shadow:0 0 16px rgba(0,200,240,.14); }
+.hdr-live { display:flex; align-items:center; gap:7px; font-family:var(--mono); font-size:11px; font-weight:500; color:var(--green); letter-spacing:.08em; }
+.hdr-live-dot { width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 9px var(--green); animation:lpulse 2s ease-in-out infinite; }
+
+/* ─── NAV ───────────────────────────────────────── */
+#nav { height:36px; background:var(--panel2); border-bottom:1px solid var(--border); display:flex; align-items:stretch; flex-shrink:0; z-index:40; }
+.nav-tab { padding:0 20px; font-size:11px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); border-bottom:2px solid transparent; cursor:none; transition:color .2s,border-color .2s; display:flex; align-items:center; }
+.nav-tab:hover { color:var(--muted2); }
+.nav-tab.active { color:var(--cyan); border-bottom-color:var(--cyan); }
+
+/* ─── MAIN GRID ─────────────────────────────────── */
+#main { flex:1; display:grid; grid-template-columns:272px 1fr 384px; overflow:hidden; min-height:0; }
+
+/* ─── LEFT PANEL ────────────────────────────────── */
+#left { background:var(--panel2); border-right:1px solid var(--border); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(0,200,240,.1) transparent; }
+#left::-webkit-scrollbar { width:3px; }
+#left::-webkit-scrollbar-thumb { background:rgba(0,200,240,.1); border-radius:2px; }
+.csv-badge { margin:14px 14px 0; display:inline-flex; align-items:center; gap:7px; padding:5px 10px; background:rgba(0,200,240,.07); border:1px solid rgba(0,200,240,.18); border-radius:4px; font-family:var(--mono); font-size:8.5px; letter-spacing:.1em; color:var(--cyan); }
+.csv-dot { width:5px; height:5px; border-radius:50%; background:var(--cyan); box-shadow:0 0 5px var(--cyan); }
+.lsec { padding:16px 14px 0; }
+.lsec+.lsec { border-top:1px solid var(--border); margin-top:14px; padding-top:16px; }
+.lsec-hd { font-size:9px; font-weight:600; letter-spacing:.2em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; display:flex; align-items:center; gap:6px; }
+.lsec-hd::before { content:'|'; color:var(--cyan); }
+.sl-group { margin-bottom:14px; }
+.sl-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; }
+.sl-name { font-size:12px; color:var(--muted2); }
+.sl-val { font-family:var(--mono); font-size:12px; font-weight:500; color:var(--text); min-width:44px; text-align:right; }
+.sl-wrap { position:relative; height:18px; display:flex; align-items:center; }
+.sl-bg { position:absolute; left:0; right:0; height:3px; background:rgba(255,255,255,.055); border-radius:2px; overflow:hidden; }
+.sl-fill { height:100%; border-radius:2px; background:linear-gradient(to right,var(--cyan2),var(--cyan)); transition:width .12s; }
+input[type=range] { position:absolute; width:100%; -webkit-appearance:none; background:transparent; cursor:none; z-index:2; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; border-radius:50%; background:var(--bg); border:2px solid var(--cyan); box-shadow:0 0 0 3px rgba(0,200,240,.15),0 0 10px rgba(0,200,240,.4); transition:box-shadow .2s,transform .15s; }
+input[type=range]:hover::-webkit-slider-thumb, input[type=range]:active::-webkit-slider-thumb { box-shadow:0 0 0 5px rgba(0,200,240,.18),0 0 18px rgba(0,200,240,.6); transform:scale(1.15); }
+.datasrc { margin:14px 14px 16px; padding:12px; background:rgba(255,255,255,.02); border:1px solid var(--border); border-radius:6px; font-size:10px; color:var(--muted); line-height:1.65; }
+.datasrc strong { color:var(--muted2); font-weight:500; }
+
+/* ─── CENTER / MAP MODULE ───────────────────────── */
+#center { position:relative; overflow:hidden; }
+
+/* Leaflet map fills the container */
+#dashboard-map { position:absolute; inset:0; z-index:1; }
+
+/* Cinematic overlays — from template */
+.map-scanlines {
+  position:absolute; inset:0; z-index:4; pointer-events:none; opacity:.55;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.045) 2px,rgba(0,0,0,.045) 4px);
+  animation:scanMove 8s linear infinite;
+}
+@keyframes scanMove { 100%{ background-position:0 100px; } }
+
+.map-vignette {
+  position:absolute; inset:0; z-index:3; pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 46%,rgba(0,5,18,0.7) 100%);
+}
+
+/* Sweep glow */
+.map-sweep {
+  position:absolute; left:0; right:0; height:90px; z-index:5; pointer-events:none;
+  background:linear-gradient(to bottom,transparent,rgba(0,200,240,0.032) 50%,transparent);
+  animation:mapsweep 10s ease-in-out infinite;
+}
+@keyframes mapsweep { 0%{top:-90px;opacity:0;} 6%{opacity:1;} 92%{opacity:.4;} 100%{top:100%;opacity:0;} }
+
+/* Subtle grid */
+.map-grid {
+  position:absolute; inset:0; z-index:6; pointer-events:none;
+  background-image:linear-gradient(rgba(0,200,240,0.016) 1px,transparent 1px),linear-gradient(90deg,rgba(0,200,240,0.016) 1px,transparent 1px);
+  background-size:54px 54px;
+}
+
+/* Corner brackets */
+.brk { position:absolute; width:22px; height:22px; border-color:rgba(0,200,240,0.3); border-style:solid; z-index:12; pointer-events:none; }
+.brk.tl { top:14px; left:14px; border-width:1.5px 0 0 1.5px; }
+.brk.tr { top:14px; right:14px; border-width:1.5px 1.5px 0 0; }
+.brk.bl { bottom:38px; left:14px; border-width:0 0 1.5px 1.5px; }
+.brk.br { bottom:38px; right:14px; border-width:0 1.5px 1.5px 0; }
+
+/* ─── MAP CONTROLS (from template) ─────────────── */
+.map-controls {
+  position:absolute; right:14px; top:14px; z-index:10;
+  display:flex; flex-direction:column; gap:6px;
+}
+.map-btn {
+  width:34px; height:34px; border:1px solid var(--border2); border-radius:8px;
+  background:rgba(6,11,20,0.88); color:var(--text); font-size:18px;
+  cursor:none; backdrop-filter:blur(10px); box-shadow:0 2px 12px rgba(0,0,0,.4);
+  display:flex; align-items:center; justify-content:center; transition:border-color .2s,box-shadow .2s,color .2s;
+  font-family:var(--mono); line-height:1;
+}
+.map-btn:hover { border-color:rgba(0,200,240,.4); color:var(--cyan); box-shadow:0 0 14px rgba(0,200,240,.22); }
+.map-btn svg { width:14px; height:14px; }
+.map-divider { height:1px; background:var(--border); }
+
+/* ─── MAP BADGE (from template) ────────────────── */
+.map-badge {
+  position:absolute; left:14px; top:14px; z-index:10;
+  padding:7px 14px; border-radius:8px; border:1px solid var(--border2);
+  background:var(--panel); color:var(--muted2); font-family:var(--mono);
+  font-size:10px; letter-spacing:.13em; backdrop-filter:blur(10px);
+  box-shadow:0 2px 12px rgba(0,0,0,.3);
+}
+.map-badge span { color:var(--cyan); font-weight:500; }
+
+/* ─── MAP LEGEND (from template) ───────────────── */
+.map-legend {
+  position:absolute; left:14px; bottom:38px; z-index:10;
+  min-width:170px; padding:12px 14px; border-radius:8px; border:1px solid var(--border);
+  background:var(--panel); backdrop-filter:blur(12px); box-shadow:0 2px 16px rgba(0,0,0,.4);
+}
+.legend-title { font-size:8.5px; font-weight:600; letter-spacing:.18em; text-transform:uppercase; margin-bottom:9px; color:var(--muted); font-family:var(--mono); }
+.legend-row { display:flex; align-items:center; gap:9px; font-size:10px; color:var(--muted2); margin-bottom:5px; }
+.legend-row:last-child { margin-bottom:0; }
+.leg-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+.leg-dashed { width:14px; height:0; border-top:1.5px dashed rgba(255,255,255,.3); flex-shrink:0; }
+
+/* ─── MAP STATUS BAR (from template) ───────────── */
+.map-status-bar {
+  position:absolute; bottom:0; left:0; right:0; height:34px; padding:0 16px;
+  display:flex; justify-content:space-between; align-items:center;
+  background:rgba(4,9,18,0.92); z-index:10; backdrop-filter:blur(12px);
+  border-top:1px solid var(--border);
+}
+.map-left-status { display:flex; align-items:center; gap:10px; font-size:10px; color:var(--muted); font-family:var(--mono); }
+.scale-line { width:52px; height:2.5px; background:linear-gradient(to right,var(--cyan2),var(--cyan)); border-radius:2px; position:relative; }
+.scale-line::before,.scale-line::after { content:''; position:absolute; top:-3px; width:1.5px; height:8px; background:var(--cyan); }
+.scale-line::before { left:0; } .scale-line::after { right:0; }
+.map-right-status { color:var(--cyan); font-family:var(--mono); font-weight:600; font-size:11px; letter-spacing:.04em; }
+
+/* ─── LEAFLET OVERRIDES ─────────────────────────── */
+.leaflet-tile-pane { filter:brightness(0.62) saturate(0.35) hue-rotate(180deg) contrast(1.08); }
+.leaflet-control-attribution { display:none!important; }
+.leaflet-control-zoom { display:none!important; }
+
+/* Custom popup */
+.leaflet-popup-content-wrapper {
+  background:rgba(6,11,20,0.95)!important; border:1px solid rgba(0,200,240,0.3)!important;
+  border-radius:8px!important; box-shadow:0 4px 24px rgba(0,0,0,.5)!important;
+  backdrop-filter:blur(12px)!important; padding:0!important;
+}
+.leaflet-popup-content { margin:10px 14px!important; font-family:var(--mono)!important; font-size:10px!important; color:var(--text)!important; }
+.leaflet-popup-tip { display:none!important; }
+.leaflet-popup-close-button { color:var(--muted)!important; padding:6px 8px!important; }
+.pop-name { font-size:11px; font-weight:500; color:var(--cyan); margin-bottom:3px; }
+.pop-type { font-size:9px; color:var(--muted); letter-spacing:.1em; text-transform:uppercase; margin-bottom:3px; }
+
+/* ─── RIGHT PANEL ───────────────────────────────── */
+#right { background:var(--panel2); border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; }
+#rtabs { height:36px; background:rgba(8,14,24,0.8); border-bottom:1px solid var(--border); display:flex; align-items:stretch; flex-shrink:0; }
+.rtab { flex:1; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); border-bottom:2px solid transparent; cursor:none; transition:color .2s,border-color .2s; }
+.rtab:hover { color:var(--muted2); }
+.rtab.active { color:var(--cyan); border-bottom-color:var(--cyan); }
+.csv-matched { margin:10px 14px 0; display:inline-flex; align-items:center; gap:6px; padding:4px 9px; background:rgba(0,200,240,.07); border:1px solid rgba(0,200,240,.18); border-radius:3px; font-family:var(--mono); font-size:8px; letter-spacing:.1em; color:var(--cyan); }
+.csv-m-dot { width:4px; height:4px; border-radius:50%; background:var(--cyan); }
+#kpi-pane { flex:1; overflow-y:auto; padding:0 14px 14px; scrollbar-width:thin; scrollbar-color:rgba(0,200,240,.1) transparent; }
+#kpi-pane::-webkit-scrollbar { width:3px; }
+#kpi-pane::-webkit-scrollbar-thumb { background:rgba(0,200,240,.1); border-radius:2px; }
+.kpi-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+.kpi-card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 14px 12px; position:relative; overflow:hidden; transition:border-color .3s,box-shadow .3s,background .3s,transform .22s; cursor:default; }
+.kpi-card::before { content:''; position:absolute; top:0; left:0; right:0; height:1.5px; background:linear-gradient(to right,transparent,var(--kc,var(--cyan)),transparent); opacity:.55; transition:opacity .3s; }
+.kpi-card:hover { border-color:var(--border2); background:var(--card2); box-shadow:0 4px 20px rgba(0,0,0,.32); transform:translateY(-1px); }
+.kpi-card:hover::before { opacity:1; }
+.kpi-card.pulse { box-shadow:0 0 0 1px rgba(var(--kcr,0,200,240),.35),0 0 22px rgba(var(--kcr,0,200,240),.13)!important; border-color:rgba(var(--kcr,0,200,240),.4)!important; }
+.kc-cyan { --kc:#00c8f0; --kcr:0,200,240; }
+.kc-gold { --kc:#f0c040; --kcr:240,192,64; }
+.kc-red  { --kc:#ff3d5a; --kcr:255,61,90; }
+.kc-pink { --kc:#f06090; --kcr:240,96,144; }
+.kc-purple { --kc:#9b79f5; --kcr:155,121,245; }
+.kc-orange { --kc:#f87c28; --kcr:248,124,40; }
+.kpi-lbl { font-family:var(--mono); font-size:8.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); margin-bottom:6px; }
+.kpi-val { font-family:var(--mono); font-size:30px; font-weight:500; line-height:1; letter-spacing:-.02em; color:var(--kc,var(--cyan)); font-variant-numeric:tabular-nums; transition:color .3s; }
+.kpi-desc { font-size:10px; color:var(--muted); margin-top:5px; line-height:1.4; }
+.kpi-badge { display:inline-flex; align-items:center; gap:4px; margin-top:7px; padding:2px 7px; border-radius:3px; font-family:var(--mono); font-size:7.5px; letter-spacing:.12em; text-transform:uppercase; font-weight:500; }
+.kb-live    { background:rgba(0,216,152,.1);  border:1px solid rgba(0,216,152,.25); color:var(--green); }
+.kb-needed  { background:rgba(240,192,64,.1); border:1px solid rgba(240,192,64,.28); color:var(--gold); }
+.kb-critical{ background:rgba(255,61,90,.1);  border:1px solid rgba(255,61,90,.28); color:var(--red); }
+.kb-action  { background:rgba(255,61,90,.1);  border:1px solid rgba(255,61,90,.28); color:var(--red); }
+.kb-active  { background:rgba(248,124,40,.1); border:1px solid rgba(248,124,40,.28); color:var(--orange); }
+.kb-rolling { background:rgba(0,200,240,.08); border:1px solid rgba(0,200,240,.2);  color:var(--cyan); }
+.kb-priority{ background:rgba(155,121,245,.1);border:1px solid rgba(155,121,245,.28);color:var(--purple); }
+.kb-exceeds { background:rgba(255,61,90,.1);  border:1px solid rgba(255,61,90,.28); color:var(--red); }
+
+/* ─── LOADING ───────────────────────────────────── */
+#loading { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:9995; transition:opacity .7s; }
+.ld-ring { width:68px; height:68px; border-radius:50%; border:1.5px solid rgba(0,200,240,.18); position:relative; margin-bottom:28px; }
+.ld-ring::after { content:''; position:absolute; inset:0; border-radius:50%; border:1.5px solid transparent; border-top-color:var(--cyan); animation:ldspin 1s linear infinite; filter:drop-shadow(0 0 5px var(--cyan)); }
+@keyframes ldspin { to{transform:rotate(360deg);} }
+.ld-title { font-size:12px; font-weight:600; letter-spacing:.2em; text-transform:uppercase; color:var(--muted2); margin-bottom:6px; }
+.ld-msg { font-family:var(--mono); font-size:9.5px; color:var(--muted); letter-spacing:.14em; animation:ldblink 1.8s ease-in-out infinite; }
+@keyframes ldblink { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+.ld-bar-wrap { width:180px; height:2px; background:rgba(255,255,255,.05); border-radius:1px; margin-top:20px; overflow:hidden; }
+.ld-bar { height:100%; background:linear-gradient(to right,var(--cyan2),var(--cyan)); border-radius:1px; width:0%; transition:width .4s; }
+
+/* ── Scenario context panel ── */
+.sc-panel { margin:14px 14px 0; padding:12px 14px; background:rgba(0,200,240,0.04); border:1px solid rgba(0,200,240,0.14); border-radius:8px; }
+.sc-title { font-family:var(--mono); font-size:8.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; display:flex; align-items:center; gap:6px; }
+.sc-title::before { content:''; width:4px; height:4px; border-radius:50%; background:var(--cyan); box-shadow:0 0 5px var(--cyan); flex-shrink:0; }
+.sc-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+.sc-row:last-child { margin-bottom:0; }
+.sc-label { font-size:10px; color:var(--muted2); }
+.sc-val { font-family:var(--mono); font-size:11px; font-weight:500; }
+.sc-bar-wrap { height:3px; background:rgba(255,255,255,0.06); border-radius:2px; margin-bottom:8px; overflow:hidden; }
+.sc-bar { height:100%; border-radius:2px; background:var(--cyan); transition:width .5s cubic-bezier(.4,0,.2,1), background .4s; }
+.sc-risk-wrap { display:flex; align-items:center; justify-content:space-between; padding:8px 10px; border-radius:6px; background:rgba(255,255,255,0.03); border:1px solid var(--border); margin-bottom:10px; transition:background .3s; }
+.sc-risk-label { font-family:var(--mono); font-size:8.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+.sc-risk-val { font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:.08em; transition:color .4s; }
+
+/* ── Map light slider ── */
+.map-light-ctrl{position:absolute;right:58px;bottom:38px;z-index:13;display:flex;align-items:center;gap:10px;padding:7px 12px;background:rgba(4,9,18,0.88);backdrop-filter:blur(12px);border:1px solid var(--border2);border-radius:8px;box-shadow:0 2px 12px rgba(0,0,0,.4);}
+.light-icon{font-size:12px;flex-shrink:0;opacity:0.7;line-height:1;}
+#map-light-slider{-webkit-appearance:none;width:90px;height:3px;border-radius:2px;outline:none;cursor:none;background:linear-gradient(to right,#0a1a2e 0%,#1a3a5c 20%,#2a6080 40%,#7ab0d0 65%,#c8e8f5 85%,#fff8e8 100%);}
+#map-light-slider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--cyan);box-shadow:0 0 0 2px rgba(0,200,240,0.2),0 0 8px rgba(0,200,240,0.5);transition:box-shadow .2s,transform .15s;}
+#map-light-slider:hover::-webkit-slider-thumb,#map-light-slider:active::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(0,200,240,0.18),0 0 16px rgba(0,200,240,0.6);transform:scale(1.15);}
+</style>
+</head>
+<body>
+
+<div id="cur"></div>
+
+<!-- LOADING -->
+<div id="loading">
+  <div class="ld-ring"></div>
+  <div class="ld-title">Shelter Intelligence Engine</div>
+  <div class="ld-msg" id="ld-msg">INITIALISING SIMULATION CORE</div>
+  <div class="ld-bar-wrap"><div class="ld-bar" id="ld-bar"></div></div>
+</div>
+
+<!-- TICKER -->
+<div id="ticker">
+  <div class="tk-live"><div class="tk-dot"></div>LIVE</div>
+  <div class="tk-scroll"><div class="tk-inner" id="tk-inner"></div></div>
+</div>
+
+<!-- HEADER -->
+<div id="hdr">
+  <div class="hdr-logo">
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+      <rect x="1" y="1" width="9" height="9" rx="1.5" fill="rgba(0,200,240,0.7)"/>
+      <rect x="12" y="1" width="9" height="9" rx="1.5" fill="rgba(0,200,240,0.32)"/>
+      <rect x="1" y="12" width="9" height="9" rx="1.5" fill="rgba(0,200,240,0.32)"/>
+      <rect x="12" y="12" width="9" height="9" rx="1.5" fill="rgba(0,200,240,0.52)"/>
+    </svg>
+  </div>
+  <div style="flex:1">
+    <div class="hdr-main">Shelter Home Expansion Planning &amp; Location Recommendation Engine</div>
+    <div class="hdr-sub">MSF Singapore &nbsp;·&nbsp; Strategic Planning Division &nbsp;·&nbsp; FY2026–2033</div>
+  </div>
+  <div class="hdr-years">
+    <button class="yr-btn active" data-year="2026">Today 2026</button>
+    <button class="yr-btn" data-year="2029">3-Year 2029</button>
+    <button class="yr-btn" data-year="2031">5-Year 2031</button>
+    <button class="yr-btn" data-year="2033">7-Year 2033</button>
+  </div>
+  <div class="hdr-live"><div class="hdr-live-dot"></div>LIVE</div>
+</div>
+
+<!-- NAV -->
+<div id="nav">
+  <div class="nav-tab active">Simulation</div>
+  <div class="nav-tab">Legend</div>
+  <div class="nav-tab">Drivers</div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- LEFT -->
+  <div id="left">
+    
+    <div class="lsec" style="margin-top:12px;">
+      <div class="lsec-hd">Simulation Parameters</div>
+      <div class="sl-group">
+        <div class="sl-row"><span class="sl-name">Population Growth</span><span class="sl-val" id="val-pop">4%</span></div>
+        <div class="sl-wrap"><div class="sl-bg"><div class="sl-fill" id="fill-pop"></div></div><input type="range" id="s-pop"/></div>
+      </div>
+      <div class="sl-group">
+        <div class="sl-row"><span class="sl-name">Demand Growth</span><span class="sl-val" id="val-demand">10%</span></div>
+        <div class="sl-wrap"><div class="sl-bg"><div class="sl-fill" id="fill-demand"></div></div><input type="range" id="s-demand"/></div>
+      </div>
+      <div class="sl-group">
+        <div class="sl-row"><span class="sl-name">Capacity Expansion Readiness</span><span class="sl-val" id="val-cap">60%</span></div>
+        <div class="sl-wrap"><div class="sl-bg"><div class="sl-fill" id="fill-cap"></div></div><input type="range" id="s-cap"/></div>
+      </div>
+      <div class="sl-group">
+        <div class="sl-row"><span class="sl-name">Resource Constraint</span><span class="sl-val" id="val-res">40%</span></div>
+        <div class="sl-wrap"><div class="sl-bg"><div class="sl-fill" id="fill-res"></div></div><input type="range" id="s-res"/></div>
+      </div>
+    </div>
+    <div class="lsec">
+      <div class="lsec-hd">Data Source</div>
+      <div class="datasrc">KPIs update live from the <strong>2026 simulation dataset</strong> (160,000 exhaustive parameter combinations). Sliders snap to nearest data point. Future-year KPIs apply growth multipliers to the matched scenario.</div>
+    </div>
+
+    <!-- Scenario Context Panel -->
+    <div class="sc-panel" id="sc-panel">
+      <div class="sc-title">Live Scenario Output</div>
+
+      <div class="sc-risk-wrap" id="sc-risk-badge">
+        <span class="sc-risk-label">System Risk</span>
+        <span class="sc-risk-val" id="sc-risk">—</span>
+      </div>
+
+      <div class="sc-row">
+        <span class="sc-label">Avg Occupancy</span>
+        <span class="sc-val" id="sc-cap-pct" style="color:var(--cyan)">—</span>
+      </div>
+      <div class="sc-bar-wrap"><div class="sc-bar" id="sc-cap-bar" style="width:0%"></div></div>
+
+      <div class="sc-row">
+        <span class="sc-label">Staff Gap</span>
+        <span class="sc-val" id="sc-staff-pct" style="color:var(--purple)">—</span>
+      </div>
+      <div class="sc-bar-wrap"><div class="sc-bar" id="sc-staff-bar" style="width:0%;background:#9b79f5"></div></div>
+
+      <div class="sc-row">
+        <span class="sc-label">Waitlist</span>
+        <span class="sc-val" id="sc-wait-pct" style="color:var(--orange)">—</span>
+      </div>
+      <div class="sc-bar-wrap"><div class="sc-bar" id="sc-wait-bar" style="width:0%;background:#f87c28"></div></div>
+
+      <div class="sc-row" style="margin-top:4px;padding-top:8px;border-top:1px solid var(--border)">
+        <span class="sc-label">Expansion Need</span>
+        <span class="sc-val" id="sc-expand" style="color:var(--gold)">—</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- CENTER MAP MODULE -->
+  <div id="center" class="map-module">
+    <div id="dashboard-map"></div>
+
+    <!-- Template cinematic effects -->
+    <div class="map-scanlines"></div>
+    <div class="map-vignette"></div>
+    <div class="map-sweep"></div>
+    <div class="map-grid"></div>
+
+    <!-- Corner brackets -->
+    <div class="brk tl"></div>
+    <div class="brk tr"></div>
+    <div class="brk bl"></div>
+    <div class="brk br"></div>
+
+    <!-- Floating badge (from template) -->
+    <div class="map-badge">SGP SHELTER NETWORK &nbsp;·&nbsp; <span id="map-year-lbl">2026</span></div>
+
+    <!-- Floating controls (from template) -->
+    <div class="map-controls">
+      <button class="map-btn" id="btn-fs" title="Fullscreen">
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M1 5V1h4M9 1h4v4M13 9v4h-4M5 13H1V9"/>
+        </svg>
+      </button>
+      <div class="map-divider"></div>
+      <button class="map-btn" id="btn-zi">+</button>
+      <button class="map-btn" id="btn-zo">−</button>
+    </div>
+
+    <!-- Floating legend (from template) -->
+    <div class="map-legend">
+      <div class="legend-title">Shelter Types</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#00c8f0;box-shadow:0 0 5px #00c8f0"></div>Sheltered Homes</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#9b79f5;box-shadow:0 0 5px #9b79f5"></div>Adult Disability Homes</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#00d898;box-shadow:0 0 5px #00d898"></div>Welfare Homes</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#ff3d5a;box-shadow:0 0 5px #ff3d5a"></div>Crisis Shelters</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#f87c28;box-shadow:0 0 5px #f87c28"></div>Transitional Shelters</div>
+      <div class="legend-row"><div class="leg-dot" style="background:#f0c040;box-shadow:0 0 5px #f0c040"></div>Youth Homes</div>
+      <div class="legend-row"><div style="width:11px;height:11px;border:2px solid #f0c040;transform:rotate(45deg);background:rgba(240,192,64,0.14);box-shadow:0 0 6px rgba(240,192,64,0.45);flex-shrink:0;"></div>New Required (proposed)</div>
+    </div>
+
+    <!-- Map light slider -->
+    <div class="map-light-ctrl">
+      <span class="light-icon">🌙</span>
+      <input type="range" id="map-light-slider" min="0" max="100" value="0"/>
+      <span class="light-icon">☀️</span>
+    </div>
+
+        <!-- Bottom status bar (from template) -->
+    <div class="map-status-bar">
+      <div class="map-left-status">
+        <div class="scale-line"></div>
+        <span>10 KM</span>
+        <span>SINGAPORE · DARK SATELLITE</span>
+      </div>
+      <div class="map-right-status" id="map-count">61 Active Shelters</div>
+    </div>
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div id="right">
+    <div id="rtabs">
+      <div class="rtab active">KPIs</div>
+      <div class="rtab">Occupancy</div>
+      <div class="rtab">Roadmap</div>
+      <div class="rtab">Recs</div>
+    </div>
+    
+    <div id="kpi-pane">
+      <div class="kpi-grid">
+        <div class="kpi-card kc-cyan" id="kc-shelters">
+          <div class="kpi-lbl">Active Shelters</div>
+          <div class="kpi-val" id="kv-shelters" style="font-size:34px">61</div>
+          <div class="kpi-desc">Network-wide</div>
+          <div class="kpi-badge kb-live">LIVE</div>
+        </div>
+        <div class="kpi-card kc-gold" id="kc-required">
+          <div class="kpi-lbl">New Required</div>
+          <div class="kpi-val" id="kv-required" style="font-size:34px">0</div>
+          <div class="kpi-desc">Additional shelters needed</div>
+          <div class="kpi-badge kb-needed" id="kb-required">0 NEEDED</div>
+        </div>
+        <div class="kpi-card kc-red" id="kc-occ">
+          <div class="kpi-lbl">Avg Occupancy</div>
+          <div class="kpi-val" id="kv-occ" style="font-size:34px">99%</div>
+          <div class="kpi-desc">Network utilisation</div>
+          <div class="kpi-badge kb-critical" id="kb-occ">CRITICAL</div>
+        </div>
+        <div class="kpi-card kc-pink" id="kc-stress">
+          <div class="kpi-lbl">Capacity Stress</div>
+          <div class="kpi-val" id="kv-stress" style="font-size:34px">18%</div>
+          <div class="kpi-desc" id="kd-stress">Above capacity readiness</div>
+          <div class="kpi-badge kb-exceeds" id="kb-stress">EXCEEDS</div>
+        </div>
+        <div class="kpi-card kc-orange" id="kc-waitlist">
+          <div class="kpi-lbl">Waitlist</div>
+          <div class="kpi-val" id="kv-waitlist" style="font-size:34px">219</div>
+          <div class="kpi-desc">Pending placement</div>
+          <div class="kpi-badge kb-active" id="kb-waitlist">ACTIVE CASES</div>
+        </div>
+        <div class="kpi-card kc-red" id="kc-staff">
+          <div class="kpi-lbl">Staff Gap</div>
+          <div class="kpi-val" id="kv-staff" style="font-size:26px;color:var(--red)">110 FTE</div>
+          <div class="kpi-desc">Workforce deficit</div>
+          <div class="kpi-badge kb-action">ACTION NEEDED</div>
+        </div>
+        <div class="kpi-card kc-cyan" id="kc-demand">
+          <div class="kpi-lbl">Monthly Demand</div>
+          <div class="kpi-val" id="kv-demand" style="font-size:28px">1,751</div>
+          <div class="kpi-desc">New case requests</div>
+          <div class="kpi-badge kb-rolling" id="kb-demand">ROLLING AVG</div>
+        </div>
+        <div class="kpi-card kc-purple" id="kc-coverage">
+          <div class="kpi-lbl">Beds Utilised</div>
+          <div class="kpi-val" id="kv-coverage" style="font-size:34px">144</div>
+          <div class="kpi-desc">Estimated occupied beds</div>
+          <div class="kpi-badge kb-priority" id="kb-coverage">PRIORITY</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- #main -->
+
+<script>
+// ── Cursor ────────────────────────────────────────────
+const cur = document.getElementById('cur');
+document.addEventListener('mousemove', e => { cur.style.left = e.clientX+'px'; cur.style.top = e.clientY+'px'; });
+
+// ── Sim data ──────────────────────────────────────────
+const COMPRESSED_B64 = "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";
+
+const SLIDER_CFG = [
+  {id:'s-pop',    vi:'val-pop',    fi:'fill-pop',    key:'pop',    suffix:'%', vals:[2,4,6,8,10],  def:4},
+  {id:'s-demand', vi:'val-demand', fi:'fill-demand', key:'demand', suffix:'%', vals:[5,10,15,20,25], def:10},
+  {id:'s-cap',    vi:'val-cap',    fi:'fill-cap',    key:'cap',    suffix:'%', vals:[20,40,60,80],  def:60},
+  {id:'s-res',    vi:'val-res',    fi:'fill-res',    key:'res',    suffix:'%', vals:[20,40,60,80],  def:40},
+];
+
+let state = {pop:4, demand:10, cap:60, res:40};
+let selYear = 2026;
+let db = null;
+let afs = {};
+let leafMap = null;
+let markerLayer = null;
+let circleLayer = null;
+
+const SHELTER_DATA = [{"lat":1.442174,"lng":103.837628,"name":"Woodlands Anchor Sheltered Home","type":"Sheltered Homes","region":"North","id":"H-001","capacity":108,"occupancy":75.9,"color":"#00c8f0"},{"lat":1.377394,"lng":103.905078,"name":"Serangoon Bridge Sheltered Home","type":"Sheltered Homes","region":"North-East","id":"H-002","capacity":77,"occupancy":84.4,"color":"#00c8f0"},{"lat":1.284988,"lng":103.856905,"name":"Central Harbour Sheltered Home","type":"Sheltered Homes","region":"Central","id":"H-003","capacity":77,"occupancy":79.2,"color":"#00c8f0"},{"lat":1.325365,"lng":103.974892,"name":"Tampines NewHope Sheltered Home","type":"Sheltered Homes","region":"East","id":"H-004","capacity":85,"occupancy":88.2,"color":"#00c8f0"},{"lat":1.346846,"lng":103.704243,"name":"Clementi Spring Sheltered Home","type":"Sheltered Homes","region":"West","id":"H-005","capacity":53,"occupancy":79.2,"color":"#00c8f0"},{"lat":1.454371,"lng":103.834987,"name":"North Starlight Sheltered Home","type":"Sheltered Homes","region":"North","id":"H-006","capacity":44,"occupancy":68.2,"color":"#00c8f0"},{"lat":1.372015,"lng":103.884279,"name":"Hougang Anchor Sheltered Home","type":"Sheltered Homes","region":"North-East","id":"H-007","capacity":88,"occupancy":79.5,"color":"#00c8f0"},{"lat":1.327686,"lng":103.853156,"name":"Central Sunrise Sheltered Home","type":"Sheltered Homes","region":"Central","id":"H-008","capacity":96,"occupancy":87.5,"color":"#00c8f0"},{"lat":1.365978,"lng":103.970422,"name":"Pasir Ris Grace Sheltered Home","type":"Sheltered Homes","region":"East","id":"H-009","capacity":48,"occupancy":85.4,"color":"#00c8f0"},{"lat":1.366284,"lng":103.733005,"name":"Clementi Spring 2 Sheltered Home","type":"Sheltered Homes","region":"West","id":"H-010","capacity":60,"occupancy":86.7,"color":"#00c8f0"},{"lat":1.401777,"lng":103.842072,"name":"North Spring Sheltered Home","type":"Sheltered Homes","region":"North","id":"H-011","capacity":44,"occupancy":65.9,"color":"#00c8f0"},{"lat":1.375012,"lng":103.868951,"name":"Punggol Willow Sheltered Home","type":"Sheltered Homes","region":"North-East","id":"H-012","capacity":67,"occupancy":89.6,"color":"#00c8f0"},{"lat":1.296252,"lng":103.856332,"name":"Orchard Harbour Adult Disability Home","type":"Adult Disability Homes","region":"Central","id":"H-013","capacity":85,"occupancy":60.0,"color":"#9b79f5"},{"lat":1.32573,"lng":103.964824,"name":"East Starlight Adult Disability Home","type":"Adult Disability Homes","region":"East","id":"H-014","capacity":94,"occupancy":74.5,"color":"#9b79f5"},{"lat":1.310127,"lng":103.734593,"name":"West Spring Adult Disability Home","type":"Adult Disability Homes","region":"West","id":"H-015","capacity":60,"occupancy":55.0,"color":"#9b79f5"},{"lat":1.400799,"lng":103.801901,"name":"Woodlands Riverbend Adult Disability Home","type":"Adult Disability Homes","region":"North","id":"H-016","capacity":80,"occupancy":85.0,"color":"#9b79f5"},{"lat":1.407275,"lng":103.888677,"name":"Sengkang Riverbend Adult Disability Home","type":"Adult Disability Homes","region":"North-East","id":"H-017","capacity":111,"occupancy":64.9,"color":"#9b79f5"},{"lat":1.308938,"lng":103.827262,"name":"Novena Haven Adult Disability Home","type":"Adult Disability Homes","region":"Central","id":"H-018","capacity":49,"occupancy":67.3,"color":"#9b79f5"},{"lat":1.358468,"lng":103.957564,"name":"Bedok Bridge Adult Disability Home","type":"Adult Disability Homes","region":"East","id":"H-019","capacity":70,"occupancy":67.1,"color":"#9b79f5"},{"lat":1.34722,"lng":103.727984,"name":"Jurong Oakridge Adult Disability Home","type":"Adult Disability Homes","region":"West","id":"H-020","capacity":96,"occupancy":77.1,"color":"#9b79f5"},{"lat":1.407649,"lng":103.810359,"name":"Yishun Evergreen Adult Disability Home","type":"Adult Disability Homes","region":"North","id":"H-021","capacity":95,"occupancy":83.2,"color":"#9b79f5"},{"lat":1.378594,"lng":103.913409,"name":"Hougang Maple Adult Disability Home","type":"Adult Disability Homes","region":"North-East","id":"H-022","capacity":106,"occupancy":79.2,"color":"#9b79f5"},{"lat":1.320167,"lng":103.856039,"name":"Central Lakeside Welfare Home","type":"Welfare Homes","region":"Central","id":"H-023","capacity":49,"occupancy":79.6,"color":"#00d898"},{"lat":1.317514,"lng":103.971083,"name":"Bedok Bridge Welfare Home","type":"Welfare Homes","region":"East","id":"H-024","capacity":43,"occupancy":86.0,"color":"#00d898"},{"lat":1.332089,"lng":103.696434,"name":"West Haven Welfare Home","type":"Welfare Homes","region":"West","id":"H-025","capacity":49,"occupancy":59.2,"color":"#00d898"},{"lat":1.440232,"lng":103.825844,"name":"Woodlands Willow Welfare Home","type":"Welfare Homes","region":"North","id":"H-026","capacity":46,"occupancy":87.0,"color":"#00d898"},{"lat":1.391273,"lng":103.894519,"name":"Sengkang Maple Welfare Home","type":"Welfare Homes","region":"North-East","id":"H-027","capacity":97,"occupancy":63.9,"color":"#00d898"},{"lat":1.312765,"lng":103.860124,"name":"Bukit Timah Anchor Welfare Home","type":"Welfare Homes","region":"Central","id":"H-028","capacity":101,"occupancy":83.2,"color":"#00d898"},{"lat":1.358168,"lng":103.925764,"name":"Bedok Bridge 2 Welfare Home","type":"Welfare Homes","region":"East","id":"H-029","capacity":76,"occupancy":56.6,"color":"#00d898"},{"lat":1.324334,"lng":103.695403,"name":"Jurong Starlight Welfare Home","type":"Welfare Homes","region":"West","id":"H-030","capacity":77,"occupancy":80.5,"color":"#00d898"},{"lat":1.400883,"lng":103.830031,"name":"Yishun Brighton Welfare Home","type":"Welfare Homes","region":"North","id":"H-031","capacity":61,"occupancy":67.2,"color":"#00d898"},{"lat":1.367926,"lng":103.892878,"name":"Sengkang Riverbend Welfare Home","type":"Welfare Homes","region":"North-East","id":"H-032","capacity":67,"occupancy":70.1,"color":"#00d898"},{"lat":1.31517,"lng":103.846349,"name":"Orchard Anchor Crisis Shelter","type":"Crisis Shelters","region":"Central","id":"H-033","capacity":66,"occupancy":77.3,"color":"#ff3d5a"},{"lat":1.347673,"lng":103.963579,"name":"East Maple Crisis Shelter","type":"Crisis Shelters","region":"East","id":"H-034","capacity":52,"occupancy":57.7,"color":"#ff3d5a"},{"lat":1.344418,"lng":103.693048,"name":"Clementi Harbour Crisis Shelter","type":"Crisis Shelters","region":"West","id":"H-035","capacity":40,"occupancy":87.5,"color":"#ff3d5a"},{"lat":1.416377,"lng":103.844282,"name":"North Grace Crisis Shelter","type":"Crisis Shelters","region":"North","id":"H-036","capacity":74,"occupancy":54.1,"color":"#ff3d5a"},{"lat":1.38483,"lng":103.910834,"name":"Sengkang Spring Crisis Shelter","type":"Crisis Shelters","region":"North-East","id":"H-037","capacity":94,"occupancy":61.7,"color":"#ff3d5a"},{"lat":1.324469,"lng":103.860801,"name":"Central Starlight Crisis Shelter","type":"Crisis Shelters","region":"Central","id":"H-038","capacity":50,"occupancy":66.0,"color":"#ff3d5a"},{"lat":1.366476,"lng":103.951742,"name":"Pasir Ris NewHope Crisis Shelter","type":"Crisis Shelters","region":"East","id":"H-039","capacity":67,"occupancy":73.1,"color":"#ff3d5a"},{"lat":1.355322,"lng":103.717043,"name":"Jurong Grace Crisis Shelter","type":"Crisis Shelters","region":"West","id":"H-040","capacity":91,"occupancy":71.4,"color":"#ff3d5a"},{"lat":1.448487,"lng":103.836124,"name":"Woodlands NewHope Crisis Shelter","type":"Crisis Shelters","region":"North","id":"H-041","capacity":51,"occupancy":78.4,"color":"#ff3d5a"},{"lat":1.358985,"lng":103.884933,"name":"Punggol Lakeside Transitional Shelter","type":"Transitional Shelters","region":"North-East","id":"H-042","capacity":48,"occupancy":81.2,"color":"#f87c28"},{"lat":1.270559,"lng":103.85309,"name":"Central Bridge Transitional Shelter","type":"Transitional Shelters","region":"Central","id":"H-043","capacity":48,"occupancy":87.5,"color":"#f87c28"},{"lat":1.35259,"lng":103.92203,"name":"Pasir Ris Evergreen Transitional Shelter","type":"Transitional Shelters","region":"East","id":"H-044","capacity":74,"occupancy":90.5,"color":"#f87c28"},{"lat":1.338559,"lng":103.735018,"name":"Clementi Sunrise Transitional Shelter","type":"Transitional Shelters","region":"West","id":"H-045","capacity":117,"occupancy":88.0,"color":"#f87c28"},{"lat":1.410288,"lng":103.829445,"name":"Yishun Spring Transitional Shelter","type":"Transitional Shelters","region":"North","id":"H-046","capacity":42,"occupancy":59.5,"color":"#f87c28"},{"lat":1.363452,"lng":103.903494,"name":"Punggol Grace Transitional Shelter","type":"Transitional Shelters","region":"North-East","id":"H-047","capacity":95,"occupancy":76.8,"color":"#f87c28"},{"lat":1.286865,"lng":103.834468,"name":"Central Maple Transitional Shelter","type":"Transitional Shelters","region":"Central","id":"H-048","capacity":109,"occupancy":77.1,"color":"#f87c28"},{"lat":1.317829,"lng":103.928503,"name":"Bedok Oakridge Transitional Shelter","type":"Transitional Shelters","region":"East","id":"H-049","capacity":79,"occupancy":83.5,"color":"#f87c28"},{"lat":1.353089,"lng":103.692138,"name":"West Starlight Transitional Shelter","type":"Transitional Shelters","region":"West","id":"H-050","capacity":41,"occupancy":90.2,"color":"#f87c28"},{"lat":1.434994,"lng":103.82432,"name":"Woodlands Brighton Transitional Shelter","type":"Transitional Shelters","region":"North","id":"H-051","capacity":110,"occupancy":79.1,"color":"#f87c28"},{"lat":1.360283,"lng":103.91259,"name":"Sengkang Sunrise Youth Home","type":"Youth and Children\u2019s Homes","region":"North-East","id":"H-052","capacity":116,"occupancy":88.8,"color":"#f0c040"},{"lat":1.312006,"lng":103.84487,"name":"Novena Harbour Youth Home","type":"Youth and Children\u2019s Homes","region":"Central","id":"H-053","capacity":100,"occupancy":82.0,"color":"#f0c040"},{"lat":1.371884,"lng":103.97407,"name":"Bedok Oakridge Youth Home","type":"Youth and Children\u2019s Homes","region":"East","id":"H-054","capacity":103,"occupancy":79.6,"color":"#f0c040"},{"lat":1.322011,"lng":103.690696,"name":"West Evergreen Youth Home","type":"Youth and Children\u2019s Homes","region":"West","id":"H-055","capacity":80,"occupancy":85.0,"color":"#f0c040"},{"lat":1.415305,"lng":103.81956,"name":"Yishun Sunrise Youth Home","type":"Youth and Children\u2019s Homes","region":"North","id":"H-056","capacity":95,"occupancy":75.8,"color":"#f0c040"},{"lat":1.409784,"lng":103.899263,"name":"Serangoon Brighton Youth Home","type":"Youth and Children\u2019s Homes","region":"North-East","id":"H-057","capacity":63,"occupancy":58.7,"color":"#f0c040"},{"lat":1.308779,"lng":103.810358,"name":"Central Brighton Youth Home","type":"Youth and Children\u2019s Homes","region":"Central","id":"H-058","capacity":96,"occupancy":71.9,"color":"#f0c040"},{"lat":1.316939,"lng":103.950156,"name":"East Bridge Youth Home","type":"Youth and Children\u2019s Homes","region":"East","id":"H-059","capacity":70,"occupancy":84.3,"color":"#f0c040"},{"lat":1.362386,"lng":103.7173,"name":"Jurong Sunrise Youth Home","type":"Youth and Children\u2019s Homes","region":"West","id":"H-060","capacity":52,"occupancy":55.8,"color":"#f0c040"},{"lat":1.455921,"lng":103.837011,"name":"Mandai Grace Youth Home","type":"Youth and Children\u2019s Homes","region":"North","id":"H-061","capacity":101,"occupancy":76.2,"color":"#f0c040"}];
+
+const PROPOSED_DATA = [{"lat":1.438,"lng":103.795,"name":"Mandai Ridge Shelter","type":"Sheltered Homes","region":"North","color":"#00c8f0"},{"lat":1.429,"lng":103.865,"name":"Yishun Central ADH","type":"Adult Disability Homes","region":"North","color":"#9b79f5"},{"lat":1.415,"lng":103.78,"name":"Kranji Welfare Home","type":"Welfare Homes","region":"North","color":"#00d898"},{"lat":1.45,"lng":103.81,"name":"Woodlands South Crisis","type":"Crisis Shelters","region":"North","color":"#ff3d5a"},{"lat":1.422,"lng":103.838,"name":"Sembawang Youth Home","type":"Youth and Children's Homes","region":"North","color":"#f0c040"},{"lat":1.405,"lng":103.856,"name":"Yishun East Transitional","type":"Transitional Shelters","region":"North","color":"#f87c28"},{"lat":1.448,"lng":103.775,"name":"Lim Chu Kang Shelter","type":"Sheltered Homes","region":"North","color":"#00c8f0"},{"lat":1.398,"lng":103.785,"name":"Bukit Panjang ADH","type":"Adult Disability Homes","region":"North","color":"#9b79f5"},{"lat":1.435,"lng":103.842,"name":"Admiralty West Welfare","type":"Welfare Homes","region":"North","color":"#00d898"},{"lat":1.41,"lng":103.87,"name":"Seletar Transitional","type":"Transitional Shelters","region":"North","color":"#f87c28"},{"lat":1.46,"lng":103.83,"name":"Woodlands North Crisis","type":"Crisis Shelters","region":"North","color":"#ff3d5a"},{"lat":1.442,"lng":103.856,"name":"Simpang Youth Home","type":"Youth and Children's Homes","region":"North","color":"#f0c040"},{"lat":1.39,"lng":103.865,"name":"Punggol Central Shelter","type":"Sheltered Homes","region":"North-East","color":"#00c8f0"},{"lat":1.402,"lng":103.905,"name":"Sengkang North ADH","type":"Adult Disability Homes","region":"North-East","color":"#9b79f5"},{"lat":1.375,"lng":103.92,"name":"Hougang East Crisis","type":"Crisis Shelters","region":"North-East","color":"#ff3d5a"},{"lat":1.365,"lng":103.88,"name":"Serangoon North Welfare","type":"Welfare Homes","region":"North-East","color":"#00d898"},{"lat":1.41,"lng":103.878,"name":"Fernvale Youth Home","type":"Youth and Children's Homes","region":"North-East","color":"#f0c040"},{"lat":1.395,"lng":103.895,"name":"Buangkok Transitional","type":"Transitional Shelters","region":"North-East","color":"#f87c28"},{"lat":1.383,"lng":103.875,"name":"Rivervale Shelter","type":"Sheltered Homes","region":"North-East","color":"#00c8f0"},{"lat":1.418,"lng":103.91,"name":"Sengkang East ADH","type":"Adult Disability Homes","region":"North-East","color":"#9b79f5"},{"lat":1.36,"lng":103.87,"name":"Kovan Crisis Shelter","type":"Crisis Shelters","region":"North-East","color":"#ff3d5a"},{"lat":1.408,"lng":103.86,"name":"Yio Chu Kang Welfare","type":"Welfare Homes","region":"North-East","color":"#00d898"},{"lat":1.372,"lng":103.932,"name":"Tampines North Youth","type":"Youth and Children's Homes","region":"North-East","color":"#f0c040"},{"lat":1.395,"lng":103.918,"name":"Sengkang West Trans.","type":"Transitional Shelters","region":"North-East","color":"#f87c28"},{"lat":1.34,"lng":103.96,"name":"Tampines West Shelter","type":"Sheltered Homes","region":"East","color":"#00c8f0"},{"lat":1.38,"lng":103.99,"name":"Pasir Ris North ADH","type":"Adult Disability Homes","region":"East","color":"#9b79f5"},{"lat":1.315,"lng":103.94,"name":"Kembangan Welfare","type":"Welfare Homes","region":"East","color":"#00d898"},{"lat":1.36,"lng":103.98,"name":"Loyang Crisis Shelter","type":"Crisis Shelters","region":"East","color":"#ff3d5a"},{"lat":1.33,"lng":103.91,"name":"Simei Youth Home","type":"Youth and Children's Homes","region":"East","color":"#f0c040"},{"lat":1.355,"lng":103.945,"name":"Bedok North Trans.","type":"Transitional Shelters","region":"East","color":"#f87c28"},{"lat":1.345,"lng":103.975,"name":"Changi Village Shelter","type":"Sheltered Homes","region":"East","color":"#00c8f0"},{"lat":1.37,"lng":103.958,"name":"Tanah Merah ADH","type":"Adult Disability Homes","region":"East","color":"#9b79f5"},{"lat":1.322,"lng":103.955,"name":"Chai Chee Welfare","type":"Welfare Homes","region":"East","color":"#00d898"},{"lat":1.385,"lng":103.968,"name":"Pasir Ris South Crisis","type":"Crisis Shelters","region":"East","color":"#ff3d5a"},{"lat":1.338,"lng":103.93,"name":"Ubi Youth Home","type":"Youth and Children's Homes","region":"East","color":"#f0c040"},{"lat":1.362,"lng":103.935,"name":"Paya Lebar Trans.","type":"Transitional Shelters","region":"East","color":"#f87c28"},{"lat":1.375,"lng":103.705,"name":"Tengah Shelter","type":"Sheltered Homes","region":"West","color":"#00c8f0"},{"lat":1.36,"lng":103.68,"name":"Pioneer ADH","type":"Adult Disability Homes","region":"West","color":"#9b79f5"},{"lat":1.325,"lng":103.72,"name":"Jurong Lake Welfare","type":"Welfare Homes","region":"West","color":"#00d898"},{"lat":1.345,"lng":103.675,"name":"Tuas Crisis Shelter","type":"Crisis Shelters","region":"West","color":"#ff3d5a"},{"lat":1.385,"lng":103.735,"name":"Bukit Batok Youth Home","type":"Youth and Children's Homes","region":"West","color":"#f0c040"},{"lat":1.35,"lng":103.698,"name":"Jurong West Trans.","type":"Transitional Shelters","region":"West","color":"#f87c28"},{"lat":1.368,"lng":103.715,"name":"Boon Lay Shelter","type":"Sheltered Homes","region":"West","color":"#00c8f0"},{"lat":1.34,"lng":103.705,"name":"Lakeside ADH","type":"Adult Disability Homes","region":"West","color":"#9b79f5"},{"lat":1.378,"lng":103.695,"name":"Gul Welfare Home","type":"Welfare Homes","region":"West","color":"#00d898"},{"lat":1.355,"lng":103.685,"name":"Jurong South Crisis","type":"Crisis Shelters","region":"West","color":"#ff3d5a"},{"lat":1.395,"lng":103.725,"name":"Choa Chu Kang Youth","type":"Youth and Children's Homes","region":"West","color":"#f0c040"},{"lat":1.362,"lng":103.74,"name":"Hillview Trans.","type":"Transitional Shelters","region":"West","color":"#f87c28"},{"lat":1.295,"lng":103.84,"name":"Queenstown Shelter","type":"Sheltered Homes","region":"Central","color":"#00c8f0"},{"lat":1.275,"lng":103.845,"name":"HarbourFront ADH","type":"Adult Disability Homes","region":"Central","color":"#9b79f5"},{"lat":1.305,"lng":103.875,"name":"Geylang Welfare","type":"Welfare Homes","region":"Central","color":"#00d898"},{"lat":1.318,"lng":103.87,"name":"Paya Lebar Crisis","type":"Crisis Shelters","region":"Central","color":"#ff3d5a"},{"lat":1.29,"lng":103.855,"name":"Tiong Bahru Youth","type":"Youth and Children's Homes","region":"Central","color":"#f0c040"},{"lat":1.302,"lng":103.842,"name":"Redhill Trans.","type":"Transitional Shelters","region":"Central","color":"#f87c28"},{"lat":1.312,"lng":103.888,"name":"MacPherson Shelter","type":"Sheltered Homes","region":"Central","color":"#00c8f0"},{"lat":1.285,"lng":103.832,"name":"Alexandra ADH","type":"Adult Disability Homes","region":"Central","color":"#9b79f5"},{"lat":1.325,"lng":103.878,"name":"Potong Pasir Welfare","type":"Welfare Homes","region":"Central","color":"#00d898"},{"lat":1.298,"lng":103.862,"name":"Toa Payoh South Crisis","type":"Crisis Shelters","region":"Central","color":"#ff3d5a"},{"lat":1.322,"lng":103.832,"name":"Bukit Ho Swee Youth","type":"Youth and Children's Homes","region":"Central","color":"#f0c040"},{"lat":1.308,"lng":103.858,"name":"Bras Basah Trans.","type":"Transitional Shelters","region":"Central","color":"#f87c28"},{"lat":1.28,"lng":103.848,"name":"Telok Blangah Shelter","type":"Sheltered Homes","region":"Central","color":"#00c8f0"}];
+
+const SHELTER_COLORS = ['#00c8f0','#9b79f5','#00d898','#ff3d5a','#f87c28','#f0c040'];
+const SHELTER_TYPES  = ['Sheltered Home','Adult Disability Home','Welfare Home','Crisis Shelter','Transitional Shelter','Youth Home'];
+
+// ── Leaflet map init ──────────────────────────────────
+function initMap() {
+  leafMap = L.map('dashboard-map', {
+    zoomControl: false,
+    attributionControl: false,
+    scrollWheelZoom: true,
+    dragging: true,
+    inertia: true,
+    inertiaDeceleration: 2800,
+    inertiaMaxSpeed: 1200,
+    zoomAnimation: true,
+    fadeAnimation: true,
+  }).setView([1.3521, 103.8198], 11);
+
+  // Dark satellite-style tile: CartoDB Dark Matter
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 19,
+    subdomains: 'abcd',
+  }).addTo(leafMap);
+
+  markerLayer = L.layerGroup().addTo(leafMap);
+  circleLayer = L.layerGroup().addTo(leafMap);
+
+  // Controls
+  document.getElementById('btn-zi').onclick = () => leafMap.zoomIn();
+  document.getElementById('btn-zo').onclick = () => leafMap.zoomOut();
+  document.getElementById('btn-fs').onclick = () => {
+    const el = document.getElementById('center');
+    if (!document.fullscreenElement) el.requestFullscreen().catch(()=>{});
+    else document.exitFullscreen();
+  };
+}
+
+// ── Render map markers ────────────────────────────────
+function renderMap(numShelters, occ, covKm, numProposed) {
+  markerLayer.clearLayers();
+  circleLayer.clearLayers();
+
+  // ── Active shelters ──────────────────────────────────
+  const pts = SHELTER_DATA.slice(0, Math.min(numShelters, SHELTER_DATA.length));
+
+  pts.forEach((s) => {
+    const color = s.color;
+    const shelterOcc = s.occupancy;
+    const stress = shelterOcc >= 90 ? 'critical' : shelterOcc >= 80 ? 'high' : 'normal';
+    const r = stress === 'critical' ? 9 : stress === 'high' ? 8 : 7;
+
+    const dotHtml = `<div style="width:${r*2}px;height:${r*2}px;border-radius:50%;background:${color};box-shadow:0 0 ${r+4}px ${color};transition:transform .25s,box-shadow .25s;"></div>`;
+    const icon = L.divIcon({ html:dotHtml, className:'', iconSize:[r*2,r*2], iconAnchor:[r,r], popupAnchor:[0,-r-6] });
+
+    const occBarWidth = Math.round(s.occupancy);
+    const occColor = s.occupancy >= 90 ? '#ff3d5a' : s.occupancy >= 80 ? '#f0c040' : '#00d898';
+    const popup = L.popup({ closeButton:true, offset:[0,-4] }).setContent(
+      `<div class="pop-name">${s.name}</div>` +
+      `<div class="pop-type">${s.type}</div>` +
+      `<div style="margin-top:6px;margin-bottom:3px;display:flex;justify-content:space-between;align-items:center;"><span style="font-size:9px;color:#546070;">OCCUPANCY</span><span style="color:${occColor};font-weight:500;">${s.occupancy}%</span></div>` +
+      `<div style="height:3px;background:rgba(255,255,255,0.07);border-radius:2px;overflow:hidden;"><div style="width:${occBarWidth}%;height:100%;background:${occColor};border-radius:2px;"></div></div>` +
+      `<div style="margin-top:6px;display:flex;justify-content:space-between;font-size:9px;color:#546070;"><span>Capacity: ${s.capacity}</span><span>${s.region} Region</span></div>` +
+      `<div style="margin-top:4px;font-size:9px;color:#546070;">${s.id}</div>`
+    );
+    L.marker([s.lat, s.lng], { icon }).bindPopup(popup).addTo(markerLayer);
+  });
+
+  // ── Proposed new shelters ─────────────────────────────────────────────────
+  const nProposed = Math.min(numProposed || 0, PROPOSED_DATA.length);
+  PROPOSED_DATA.slice(0, nProposed).forEach((p, i) => {
+    // Diamond / cross shape to clearly distinguish from active dots
+    const propHtml = `
+      <div style="position:relative;width:18px;height:18px;display:flex;align-items:center;justify-content:center;">
+        <div style="
+          width:12px;height:12px;
+          border:2px solid #f0c040;
+          background:rgba(240,192,64,0.14);
+          transform:rotate(45deg);
+          box-shadow:0 0 8px rgba(240,192,64,0.55), inset 0 0 4px rgba(240,192,64,0.2);
+          transition:transform .25s, box-shadow .25s;
+        "></div>
+      </div>`;
+    const propIcon = L.divIcon({ html:propHtml, className:'', iconSize:[18,18], iconAnchor:[9,9], popupAnchor:[0,-13] });
+    const yearLabel = selYear > 2026 ? 'PROPOSED '+selYear : 'PROPOSED 2026+';
+    const popup = L.popup({ closeButton:true, offset:[0,-4] }).setContent(
+      `<div class="pop-name" style="color:#f0c040;">${p.name} <span style="font-size:8px;opacity:0.6;">(Proposed)</span></div>` +
+      `<div class="pop-type">${p.type}</div>` +
+      `<div style="margin-top:7px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">` +
+      `<span style="font-size:8.5px;padding:2px 7px;background:rgba(240,192,64,0.10);border:1px solid rgba(240,192,64,0.28);border-radius:3px;color:#f0c040;letter-spacing:.1em;">${yearLabel}</span>` +
+      `<span style="font-size:9px;color:#546070;">${p.region} Region</span>` +
+      `</div>` +
+      `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.06);font-size:9px;color:#546070;">Required by active simulation scenario</div>`
+    );
+    L.marker([p.lat, p.lng], { icon:propIcon }).bindPopup(popup).addTo(markerLayer);
+  });
+
+  // ── Status bar ─────────────────────────────────────────────────────────────
+  const countEl = document.getElementById('map-count');
+  if (countEl) {
+    countEl.innerHTML = numShelters + (nProposed > 0
+      ? ` Active &nbsp;<span style="color:#f0c040;font-size:10px;">+${nProposed} Proposed</span>`
+      : ' Active Shelters');
+  }
+  const myl = document.getElementById('map-year-lbl');
+  if (myl) myl.textContent = selYear;
+}
+
+
+// ── Ticker ────────────────────────────────────────────
+function buildTicker(row) {
+  const [active,newReq,avgOcc,waitlist,staffGap,monthlyDemand,bedsUtil] = row;
+  const items = [
+    {l:'Shelters Operational', v:active,                    cls:'c'},
+    {l:'Avg Occupancy',        v:avgOcc+'%',                cls:'r'},
+    {l:'Waitlist',             v:waitlist+' cases',         cls:'g'},
+    {l:'Staff Gap',            v:staffGap+' FTE',           cls:'g'},
+    {l:'Monthly Demand',       v:monthlyDemand.toLocaleString()+' cases', cls:'c'},
+    {l:'Beds Utilised',        v:bedsUtil+' beds',           cls:'n'},
+    {l:'Projection Year',      v:selYear,                   cls:'c'},
+  ];
+  const html = [...items,...items].map(it =>
+    `<span class="tk-item"><span class="tk-sep"></span><span class="tk-lbl">${it.l}</span>&nbsp;<span class="tk-v ${it.cls}">${it.v}</span></span>`
+  ).join('');
+  document.getElementById('tk-inner').innerHTML = html;
+}
+
+// ── Sliders ───────────────────────────────────────────
+function initSliders() {
+  SLIDER_CFG.forEach(c => {
+    const el = document.getElementById(c.id);
+    el.min = 0; el.max = c.vals.length - 1; el.step = 1;
+    el.value = c.vals.indexOf(c.def);
+    syncSlider(c, c.def);
+    el.addEventListener('input', () => {
+      const v = c.vals[+el.value];
+      state[c.key] = v;
+      syncSlider(c, v);
+      runSim();
+    });
+  });
+}
+
+function syncSlider(c, v) {
+  document.getElementById(c.vi).textContent = v + c.suffix;
+  const el = document.getElementById(c.id);
+  document.getElementById(c.fi).style.width = (+el.value / +el.max * 100) + '%';
+}
+
+// ── Sim key ───────────────────────────────────────────
+function simKey() {
+  return [selYear, state.pop, state.demand, state.cap, state.res].join('_');
+}
+
+// ── Counter animation ─────────────────────────────────
+function animTo(id, target, fmt) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (afs[id]) cancelAnimationFrame(afs[id]);
+  const from = parseFloat(el.dataset.cur || 0) || 0;
+  const t0 = performance.now(), dur = 480;
+  function tick(now) {
+    const t = Math.min((now-t0)/dur, 1), e = t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+    const v = Math.round(from + (target-from)*e);
+    el.textContent = fmt ? fmt(v) : v; el.dataset.cur = v;
+    if (t < 1) afs[id] = requestAnimationFrame(tick);
+  }
+  afs[id] = requestAnimationFrame(tick);
+}
+
+function pulseCard(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
+  setTimeout(() => el.classList.remove('pulse'), 700);
+}
+
+// ── Run simulation ────────────────────────────────────
+function runSim() {
+  if (!db) return;
+  const row = db[simKey()];
+  if (!row) { updateScenarioPanel(null); return; }
+  const [active, newReq, avgOcc, waitlist, staffGap, monthlyDemand, bedsUtil] = row;
+  const covGap    = Math.round(newReq * 0.4);
+  const occStress = Math.max(0, avgOcc - state.cap);
+
+  // ── RIGHT PANEL: KPI cards ──────────────────────────
+  animTo('kv-shelters', active);
+  animTo('kv-required', newReq);
+  animTo('kv-occ',      avgOcc,     v => v + '%');
+  animTo('kv-stress',   occStress,  v => v + '%');
+  animTo('kv-waitlist', waitlist);
+  animTo('kv-demand',   monthlyDemand, v => v.toLocaleString());
+  animTo('kv-coverage', bedsUtil);
+
+  // Staff FTE animated counter
+  const sEl = document.getElementById('kv-staff');
+  if (sEl) {
+    if (afs.staff) cancelAnimationFrame(afs.staff);
+    const from = parseFloat(sEl.dataset.cur||0)||0, t0=performance.now(), dur=480;
+    function ts(now){const t=Math.min((now-t0)/dur,1),e=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,v=Math.round(from+(staffGap-from)*e);sEl.textContent=v+' FTE';sEl.dataset.cur=v;if(t<1)afs.staff=requestAnimationFrame(ts);}
+    afs.staff = requestAnimationFrame(ts);
+  }
+
+  // Dynamic KPI badges — thresholds tuned to new data ranges
+  const rb = document.getElementById('kb-required');
+  if (rb) { rb.textContent = newReq+' NEEDED'; rb.className='kpi-badge '+(newReq>18?'kb-critical':newReq>8?'kb-needed':'kb-live'); }
+
+  const ob = document.getElementById('kb-occ');
+  if (ob) {
+    const occLabel = avgOcc>=95?'CRITICAL':avgOcc>=88?'HIGH':avgOcc>=80?'ELEVATED':'MODERATE';
+    const occCls   = avgOcc>=95?'kb-critical':avgOcc>=88?'kb-action':avgOcc>=80?'kb-needed':'kb-rolling';
+    ob.textContent = occLabel; ob.className = 'kpi-badge '+occCls;
+  }
+
+  const sb = document.getElementById('kb-stress');
+  if (sb) {
+    sb.textContent = occStress>=15?'EXCEEDS':occStress>=5?'ELEVATED':'NORMAL';
+    sb.className   = 'kpi-badge '+(occStress>=15?'kb-exceeds':occStress>=5?'kb-needed':'kb-live');
+  }
+
+  const kd = document.getElementById('kd-stress');
+  if (kd) kd.textContent = 'Above '+state.occ+'% threshold';
+
+  const wEl = document.getElementById('kb-waitlist');
+  if (wEl) {
+    wEl.textContent = waitlist>500?'SEVERE':waitlist>200?'ACTIVE CASES':'MANAGED';
+    wEl.className = 'kpi-badge '+(waitlist>500?'kb-critical':waitlist>200?'kb-active':'kb-live');
+  }
+
+  const dEl = document.getElementById('kb-demand');
+  if (dEl) {
+    dEl.textContent = monthlyDemand>2500?'HIGH PRESSURE':monthlyDemand>2000?'ELEVATED':'ROLLING AVG';
+    dEl.className = 'kpi-badge '+(monthlyDemand>2500?'kb-action':monthlyDemand>2000?'kb-needed':'kb-rolling');
+  }
+
+  const covEl = document.getElementById('kb-coverage');
+  if (covEl) {
+    covEl.textContent = bedsUtil>220?'HIGH UTILISATION':bedsUtil>170?'ELEVATED':'NORMAL';
+    covEl.className = 'kpi-badge '+(bedsUtil>220?'kb-critical':bedsUtil>170?'kb-needed':'kb-live');
+  }
+
+  // KPI card pulse
+  ['kc-shelters','kc-required','kc-occ','kc-stress','kc-waitlist','kc-staff','kc-demand','kc-coverage']
+    .forEach((id, i) => setTimeout(() => pulseCard(id), i * 45));
+
+  // ── LEFT PANEL: scenario context update ────────────
+  updateScenarioPanel({ active, newReq, avgOcc, waitlist, staffGap, monthlyDemand, bedsUtil, occStress });
+
+  // ── TICKER ─────────────────────────────────────────
+  buildTicker(row);
+
+  // ── MAP ────────────────────────────────────────────
+  if (leafMap) renderMap(active, avgOcc, 5, newReq);
+}
+
+// ── Update left panel scenario context ─────────────────
+function updateScenarioPanel(data) {
+  // Risk level
+  const riskEl = document.getElementById('sc-risk');
+  const riskBadge = document.getElementById('sc-risk-badge');
+  if (!data) {
+    if (riskEl) riskEl.textContent = '—';
+    return;
+  }
+  const { avgOcc, newReq, staffGap, waitlist, bedsUtil } = data;
+  const risk = avgOcc >= 98 ? 'CRITICAL' : avgOcc >= 93 ? 'HIGH' : avgOcc >= 88 ? 'MODERATE' : 'LOW';
+  const riskCls = avgOcc >= 98 ? '#ff3d5a' : avgOcc >= 93 ? '#f87c28' : avgOcc >= 88 ? '#f0c040' : '#00d898';
+  if (riskEl) { riskEl.textContent = risk; riskEl.style.color = riskCls; }
+  if (riskBadge) riskBadge.style.background = riskCls + '18';
+
+  // Capacity pressure bar
+  const capBar = document.getElementById('sc-cap-bar');
+  if (capBar) capBar.style.width = Math.min(avgOcc, 100) + '%';
+  const capBarEl = document.getElementById('sc-cap-bar');
+  if (capBarEl) capBarEl.style.background = avgOcc >= 98 ? '#ff3d5a' : avgOcc >= 90 ? '#f87c28' : avgOcc >= 80 ? '#f0c040' : '#00d898';
+
+  const capPct = document.getElementById('sc-cap-pct');
+  if (capPct) { capPct.textContent = avgOcc + '%'; capPct.style.color = riskCls; }
+
+  // Staff pressure bar
+  const staffBar = document.getElementById('sc-staff-bar');
+  if (staffBar) {
+    const pct = Math.min((staffGap - 8) / (110 - 8) * 100, 100);
+    staffBar.style.width = Math.max(pct, 4) + '%';
+  }
+  const staffPct = document.getElementById('sc-staff-pct');
+  if (staffPct) { staffPct.textContent = staffGap + ' FTE'; }
+
+  // Waitlist pressure
+  const wBar = document.getElementById('sc-wait-bar');
+  if (wBar) { wBar.style.width = Math.min(waitlist / 320 * 100, 100) + '%'; }
+  const wPct = document.getElementById('sc-wait-pct');
+  if (wPct) wPct.textContent = waitlist + ' cases';
+
+  // Expansion need
+  const expEl = document.getElementById('sc-expand');
+  if (expEl) { expEl.textContent = newReq + ' new shelters'; expEl.style.color = newReq > 30 ? '#ff3d5a' : newReq > 10 ? '#f0c040' : '#00d898'; }
+}
+
+// ── Decompress & boot ─────────────────────────────────
+async function boot() {
+  const bar = document.getElementById('ld-bar'), msg = document.getElementById('ld-msg');
+  const steps = [[18,'LOADING SIMULATION VECTORS'],[44,'DECOMPRESSING DATA MATRIX'],[70,'INDEXING 1,600 SCENARIOS'],[90,'INITIALISING GEO LAYER']];
+  let si = 0;
+  const t = setInterval(() => { if(si<steps.length){bar.style.width=steps[si][0]+'%';msg.textContent=steps[si][1];si++;} }, 430);
+  try {
+    const bin = atob(COMPRESSED_B64), bytes = new Uint8Array(bin.length);
+    for (let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter();
+    w.write(bytes); w.close();
+    const rd = ds.readable.getReader(), chunks = [];
+    while (true) { const{done,value}=await rd.read(); if(done)break; chunks.push(value); }
+    const tot = chunks.reduce((s,c)=>s+c.length,0), all = new Uint8Array(tot);
+    let off = 0; for (const c of chunks){all.set(c,off);off+=c.length;}
+    db = JSON.parse(new TextDecoder().decode(all));
+
+    clearInterval(t); bar.style.width='100%'; msg.textContent='SYSTEM ONLINE';
+    await new Promise(r=>setTimeout(r,500));
+    const ov = document.getElementById('loading');
+    ov.style.opacity = '0'; setTimeout(()=>ov.remove(), 700);
+
+    initSliders();
+    initMap();
+
+    document.querySelectorAll('.yr-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.yr-btn').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active'); selYear = +btn.dataset.year; runSim();
+      });
+    });
+    document.querySelectorAll('.rtab').forEach(tab => {
+      tab.addEventListener('click', () => { document.querySelectorAll('.rtab').forEach(t=>t.classList.remove('active')); tab.classList.add('active'); });
+    });
+    document.querySelectorAll('.nav-tab').forEach(tab => {
+      tab.addEventListener('click', () => { document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active'); });
+    });
+
+    runSim();
+  } catch(e) {
+    clearInterval(t); msg.textContent = 'ERROR: '+e.message; console.error(e);
+  }
+}
+
+// Marker pulse animation removed
+
+// ── Map light slider ──────────────────────────────────────────────────────
+function applyMapLight(val) {
+  const t = val / 100;
+  const brightness = 0.62 + t * 0.75;
+  const saturation = 0.35 + t * 0.80;
+  const hueRotate  = 180 * (1 - t);
+  const contrast   = 1.08 - t * 0.12;
+  document.querySelectorAll('.leaflet-tile-pane').forEach(el => {
+    el.style.filter = `brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}) hue-rotate(${hueRotate.toFixed(0)}deg) contrast(${contrast.toFixed(2)})`;
+  });
+  const ov = document.getElementById('map-overlay');
+  if (ov) { const o = 0.18*(1-t*0.9); ov.style.background=`linear-gradient(to bottom,rgba(7,12,19,${o.toFixed(2)}) 0%,transparent 15%,transparent 80%,rgba(7,12,19,${(o*1.5).toFixed(2)}) 100%)`; }
+  const vg = document.getElementById('map-vignette');
+  if (vg) vg.style.opacity = (1 - t * 0.75).toFixed(2);
+  const sw = document.querySelector('.map-sweep');
+  if (sw) sw.style.opacity = (1 - t * 0.85).toFixed(2);
+  const gr = document.querySelector('.map-grid');
+  if (gr) gr.style.opacity = (1 - t * 0.9).toFixed(2);
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const sl = document.getElementById('map-light-slider');
+  if (sl) { sl.addEventListener('input', () => applyMapLight(+sl.value)); applyMapLight(0); }
+});
+
+boot();
+</script>
+</body>
+</html>
